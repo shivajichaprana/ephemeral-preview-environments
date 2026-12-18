@@ -2,7 +2,8 @@
 
 A provider-free Terraform model for bounded per-change preview provisioning
 requests. It declares deterministic environment identities, owners, revisions,
-capacity and creation-based expiry. Real Terraform plans evaluate the model and
+capacity and creation-based expiry, plus per-preview DNS and certificate intent.
+Real Terraform plans evaluate the model and
 reject invalid requests; no infrastructure provider, backend, provisioner or
 execution client is configured. All outputs keep `execution_enabled = false`.
 
@@ -93,6 +94,72 @@ verification or admission controller. These declarations are a local foundation
 for a separately reviewed integration; no real credentials, endpoints or accounts
 belong in shared examples or plan artifacts.
 
+## DNS and certificate declarations
+
+`dns.tf` derives one CNAME per preview. The default example declares:
+
+- Name: `preview-sample-app-pr-42.previews.example.invalid`
+- Target: `preview-sample-app-pr-42.ingress.example.invalid`
+- TTL: 60 seconds
+
+`certificate_plan` binds a single exact subject alternative name (SAN) to that
+CNAME name, the same preview ID, namespace, revision and expiry context. It declares
+DNS validation intent; it does not generate a key, contact a CA, invent challenge
+records or report verified ownership. No wildcard or unrelated SAN is added.
+The default certificate validation review budget is 120 seconds.
+
+| Input | Contract |
+| --- | --- |
+| `dns` | Complete object with `zone`, `target_zone`, `ttl_seconds`; defaults shown below |
+| `dns.zone` | `previews.example.invalid` by default |
+| `dns.target_zone` | `ingress.example.invalid` by default; must differ from the record zone |
+| Both DNS zones | Canonical lowercase ASCII, labels 1..63 characters, at most 209 characters total, ending in `.invalid` |
+| `dns.ttl_seconds` | Integer 30..300 inclusive; default 60 |
+| `certificate_validation_seconds` | Integer 30..600 inclusive; default 120 |
+
+DNS labels start and end with a letter or number and allow internal hyphens.
+Uppercase, trailing dots, empty labels, underscores, wildcards, URLs, ports and
+Unicode are rejected. The zones are deliberately restricted to reserved
+[`.invalid` names](https://www.rfc-editor.org/rfc/rfc2606.html#section-2) for this
+offline model. The model never submits them to a DNS or certificate service.
+The 209-character zone budget leaves room for the longest 43-character
+preview identity plus a dot: a generated name is at most 253 ASCII characters
+without a trailing dot, fitting the [DNS wire-name and label limits](https://www.rfc-editor.org/rfc/rfc1035.html#section-2.3.4).
+Record and target names cannot be identical.
+
+Both outputs retain declarations for every preview. Review candidates require:
+
+| Plan | Minimum remaining declared lifetime |
+| --- | --- |
+| DNS | One full `dns.ttl_seconds` interval |
+| Certificate | One DNS TTL plus `certificate_validation_seconds` |
+
+The lifetime comparison is inclusive at the budget boundary; one second less is
+`insufficient_lifetime`. At or after preview expiry, the status is `expired`.
+These statuses affect review-candidate lists without deleting audit declarations,
+renewing the preview or creating resources. With the default 60+120 second budget,
+10:57:00Z is the last certificate-review instant for the example; DNS remains a
+candidate until 10:59:00Z. Evaluate just after the certificate boundary:
+
+```sh
+terraform plan -input=false -refresh=false \
+  -var-file=examples/preview.tfvars.json -var='as_of=2026-01-02T10:57:01Z'
+```
+
+Expect the DNS candidate to remain and the certificate candidate list to be empty.
+An expired or insufficient-lifetime declaration is a valid plan, not a Terraform
+error. Invalid DNS/budget configuration fails even with an empty preview set.
+
+These are caller-declared review budgets, not measured propagation or issuance
+times. `preview_expires_at` binds the request context; it is not a certificate
+`notAfter` value. All DNS records report `record_created = false` and
+`resolution_verified = false`. All certificate declarations report
+`validation_status = "not_requested"`, `issuance_status = "not_requested"`,
+`challenge_records = []`, `certificate_issued = false` and `tls_ready = false`.
+Every result keeps execution disabled. The flags describe what this model has
+produced or verified, not an observation that remote records/certificates are absent.
+There is no DNS lookup, provider, certificate API, renewal, revocation or TLS probe.
+
 ## Development
 
 Use Python 3.10 or newer and install the pinned tools in a virtual environment:
@@ -110,7 +177,8 @@ python -m mypy --strict tests
 Tests copy the root into temporary directories, initialize without a backend and
 inspect real saved Terraform plans. They verify no external providers or resource
 changes, fixed expiry/identity, exact TTL boundaries, scope and request bounds,
-and whole-plan rejection of invalid requests. They never apply changes or use
+DNS/SAN bindings and remaining-lifetime boundaries, and whole-plan rejection of
+invalid requests. They never apply changes or use
 cloud credentials. CI covers Python 3.10/3.13 and Terraform 1.5.7; `ci-complete`
 requires the matrix to succeed. There are no external provider packages to lock.
 
