@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "classification": "synthetic",
+  "fixture_id": "example-users",
+  "records": [
+    {"id": "source-one", "display_name": "Example Person One", "email": "person-one@example.invalid", "role": "viewer"},
+    {"id": "source-two", "display_name": "Example Person Two", "email": "person-two@example.invalid", "role": "editor"}
+  ]
+}

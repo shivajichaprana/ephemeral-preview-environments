@@ -45,7 +45,7 @@ jobs:
         run: |
           python -m ruff check .
           python -m ruff format --check .
-          python -m mypy --strict tests
+          python -m mypy --strict seed tests
 
   ci-complete:
     name: ci-complete

@@ -160,6 +160,73 @@ Every result keeps execution disabled. The flags describe what this model has
 produced or verified, not an observation that remote records/certificates are absent.
 There is no DNS lookup, provider, certificate API, renewal, revocation or TLS probe.
 
+## Offline synthetic fixture loading
+
+`seed.tf` declares per-preview targets using `seed_fixture_id` (default
+`example-users`, canonical alias 1..32 characters) and `seed_row_limit` (integer
+1..100, default 100). Each target binds namespace, project/change identity, full
+revision, original creation time, TTL and expiry. The destination is always
+`local_report_only` and execution stays disabled.
+
+Create and extract the raw seed declaration, then plan local loading:
+
+```sh
+mkdir -p reports
+terraform plan -input=false -refresh=false \
+  -var-file=examples/preview.tfvars.json -out=reports/seed.tfplan
+terraform show -json reports/seed.tfplan > reports/terraform-plan.json
+python -c 'import json; from pathlib import Path; p=json.loads(Path("reports/terraform-plan.json").read_text()); print(json.dumps(p["planned_values"]["outputs"]["seed_plan"]["value"]))' > reports/seed-plan.json
+python -m seed.anonymize --fixture examples/users.json
+python -m seed.loader --plan reports/seed-plan.json --fixture examples/users.json \
+  --preview-id preview-sample-app-pr-42 --namespace preview \
+  --revision aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --as-of 2026-01-02T10:30:00Z
+```
+
+Expect `load_status = "planned"`, two replacement records, `loaded = false` and
+`execution_enabled = false`. No database is opened and no destination file is
+written by the Python tools; reports above are explicit shell redirections.
+The loader consumes the raw `seed_plan` value, not a whole Terraform plan or a
+previous loader report, and applies the transformation itself to the source fixture.
+The standalone anonymizer prints the same transformed records for inspection.
+
+The source fixture has exactly `version` (integer 1), `classification` (`synthetic`),
+`fixture_id` and `records`. Supply 1..100 records with exactly `id`, `display_name`,
+`email` and `role`. IDs are unique canonical aliases; display names are printable,
+nonblank strings of at most 80 characters; unique emails use a lowercase alias at
+`example.invalid`; roles are only `viewer` or `editor`. Unknown fields, duplicate
+IDs/emails/JSON keys, nonfinite values and files over one MiB are rejected. Only
+fictional examples belong here. The classification field is a caller assertion,
+not a detector proving that data is synthetic.
+
+Transformation sorts source IDs, replaces IDs/names/emails with numbered fixture
+placeholders and retains only the allowed role. Source direct fields and their
+mapping are absent from the output. Numbering is deterministic within one batch;
+adding/removing source IDs can change assignments. This is replacement of direct
+fields in synthetic data, not proven anonymity or an authorization to process real
+personal data. `privacy_guaranteed` stays false; roles and row counts remain visible.
+
+The loader validates every target, including unselected ones, and requires the
+explicit requested preview, namespace, revision and fixture ID to match. It checks
+identity construction, creation-based expiry, disabled execution and row limits;
+it recomputes lifecycle from raw timestamps rather than trusting an edited status.
+The requested evaluation time cannot precede the declaration snapshot. At expiry
+equality or later, the valid report is blocked and contains no rows:
+
+```sh
+python -m seed.loader --plan reports/seed-plan.json --fixture examples/users.json \
+  --preview-id preview-sample-app-pr-42 --namespace preview \
+  --revision aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --as-of 2026-01-02T11:00:00Z
+```
+
+This intentionally exits **1**, with `load_status = "blocked_expired"`, zero planned
+rows and an empty records list. A valid active local loading plan exits 0; invalid
+local declarations/fixtures return 2 with generic stderr and no JSON report.
+The anonymizer returns 0 for a valid transformation or 2 for invalid input. No
+arbitrary failure is converted to success. Caller-edited, internally consistent
+snapshots can still change declared context: consistency checks do not authenticate
+provenance, immutable creation or approval. There is no remote loader, production
+copy, credentials, network client, database transaction or persistent loading journal.
+
 ## Development
 
 Use Python 3.10 or newer and install the pinned tools in a virtual environment:
@@ -171,7 +238,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q --strict-config --strict-markers
 python -m ruff check .
 python -m ruff format --check .
-python -m mypy --strict tests
+python -m mypy --strict seed tests
 ```
 
 Tests copy the root into temporary directories, initialize without a backend and
