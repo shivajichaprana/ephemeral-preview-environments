@@ -21,11 +21,7 @@ def plan(tmp_path: Path) -> Plan:
         pytest.fail("Terraform must be installed to run the plan contracts.")
     for path in ROOT.glob("*.tf"):
         shutil.copy2(path, tmp_path / path.name)
-    environment = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith(("TF_VAR_", "TF_CLI_ARGS", "TF_WORKSPACE"))
-    }
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("TF_")}
     environment.update(TF_IN_AUTOMATION="1", CHECKPOINT_DISABLE="1")
 
     def run(arguments: list[str]) -> subprocess.CompletedProcess[str]:
