@@ -6,7 +6,7 @@ Use the pinned development tools and run:
 python -m pytest -q --strict-config --strict-markers
 python -m ruff check .
 python -m ruff format --check .
-python -m mypy --strict reaper seed tests
+python -m mypy --strict reaper seed tools tests
 terraform fmt -check -recursive
 terraform init -backend=false -input=false
 terraform validate
@@ -23,6 +23,7 @@ No test applies resources or contacts a cloud account.
 | `test_dns.py` | Exact DNS/SAN scope and remaining-lifetime budgets |
 | `test_seed.py` | Direct-field replacement, strict source/target bindings and blocked replay |
 | `test_reaper.py` | Integer estimates, caps, grace, protected/fresh inventory and suppression |
+| `test_build.py` | Isolated Make adapter, bounded explicit extension, source preservation, paths and failure propagation |
 | `test_lifecycle.py` | Native cross-layer timeline, exact shared arithmetic, revision/cap changes and mixed batches |
 
 Run `python tests/check_examples.py` for the standalone CLI chain. It requires only

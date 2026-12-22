@@ -45,7 +45,7 @@ jobs:
         run: |
           python -m ruff check .
           python -m ruff format --check .
-          python -m mypy --strict reaper seed tests
+          python -m mypy --strict reaper seed tools tests
 
   examples:
     name: Offline CLI pipeline
